@@ -56,7 +56,7 @@ hr{border:0;border-top:2px solid var(--line);margin:0;width:100%}
 small{color:var(--mute);font-size:14px}
 pre{margin:0;max-height:60dvh;overflow:auto;font:12px/1.5 ui-monospace,monospace;tab-size:4}
 @media(min-width:900px) and (min-height:520px){main{width:min(100%,1000px,calc(100dvh + 300px));grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:1fr auto auto auto 1fr;gap:16px 28px}#board{grid-area:1/1/6/2;width:min(100%,calc(100dvh - 40px));justify-self:end}header{grid-row:1;align-self:end}#info{grid-row:2}#note{grid-row:3}#tools{grid-row:4}header,#info,#note,#tools{grid-column:2}#tools{flex-direction:column}#tools>.btn{flex:none}}
-@media(max-height:660px) and (max-width:899px){body{place-items:start center}#tools{order:1}#note{order:2}}
+@media(max-height:660px) and (max-width:899px){body{place-items:start center}#tools{order:1}#note{order:2}#tools>.btn{padding:0 8px;gap:5px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
@@ -130,7 +130,9 @@ let X,P,n=0,G={},cells=[],order=[],tick=0,shown=null,won=false,src="";
 const O={bad:512,why:576,out:640,shade:704,sol:768},view=(o,k)=>new Uint32Array(X.memory.buffer,P+o,k),reg=()=>new Uint8Array(X.memory.buffer,P,256),st=()=>new Uint8Array(X.memory.buffer,P+256,256);
 let S={level:1,done:{},days:[],played:0,clean:0,auto:true,seen:false,game:null};
 try{S=Object.assign(S,JSON.parse(localStorage.puas))}catch{}
-const store=()=>{if(X)G.st=Array.from(cells,c=>st()[c.at]).join("");S.game=G;try{localStorage.puas=JSON.stringify(S)}catch{}};
+/* Nada se guarda hasta que la persona toca algo: una página recién abierta nunca pisa una partida que aún se está guardando. */
+let acted=false;for(const e of["pointerdown","keydown","click"])addEventListener(e,()=>{acted=true},true);
+const store=()=>{if(!acted)return;if(X)G.st=Array.from(cells,c=>st()[c.at]).join("");S.game=G;try{localStorage.puas=JSON.stringify(S)}catch{}};
 const DIFF=["","Fácil","Media","Difícil","Experta"];
 /* El camino de niveles: crece despacio y alterna respiros con retos. */
 const plan=l=>{if(l<3)return[5,1];if(l<6)return[6,1];if(l<10)return[6,2];const c=[[7,1],[7,2],[8,1],[7,3],[8,2],[8,3],[9,2],[8,4],[9,3],[9,4]],i=(l-10)%10,[a,b]=c[i],up=Math.min(2,(l-10)/20|0);return[Math.min(11,a+up),b]};
@@ -195,8 +197,9 @@ $("wipe").onclick=()=>{X.p_begin(P);for(const c of cells)X.p_set(P,c.at,0);chang
 $("hint").onclick=()=>{const k=X.p_hint(P);if(!k)return;G.hints++;shown=k;draw();const fix=k<3;
  note(words(k),[[fix?"Quitar":k===3||k===8?"Poner el erizo":"Poner las cruces",()=>{const o=view(O.out,16).slice();X.p_begin(P);for(const c of cells)if(o[c.at>>4]>>(c.at&15)&1)X.p_set(P,c.at,fix?0:k===3||k===8?2:1);changed()},1],["Lo hago yo",()=>{shown=null;draw()}]]);store()};
 const label=()=>{const d=S.days.includes(today()),s=streak();$("goLevel").textContent=`Nivel ${S.level}`;$("goDay").textContent=d?"Jardín del día: hecho":"Jardín del día";$("stats").textContent=`Jardines completos: ${S.played}. Sin pistas: ${S.clean}. Racha diaria: ${s}.`};
+const resumeGame=()=>{const g=S.game;if(g&&g.n>=5&&g.n<=11&&g.d>=1&&g.d<=4&&!g.over&&(g.mode!=="day"||g.key===today()))start(g);else level();};
 const pause=()=>{if(tick&&!won){G.ms+=performance.now()-tick;tick=0;store()}},resume=()=>{if(!tick&&!won&&!document.hidden&&!document.querySelector("dialog[open]"))tick=performance.now()};
-const show=d=>{pause();$(d).showModal()};for(const d of document.querySelectorAll("dialog")){d.addEventListener("close",resume);d.addEventListener("click",e=>{if(e.target===d)d.close()})}
+const show=d=>{pause();$(d).showModal()};$("help").addEventListener("close",()=>{S.seen=true;store()});for(const d of document.querySelectorAll("dialog")){d.addEventListener("close",resume);d.addEventListener("click",e=>{if(e.target===d)d.close()})}
 document.addEventListener("visibilitychange",()=>document.hidden?pause():resume());
 setInterval(()=>{if(X)$("clock").textContent=clock(G.ms+(tick&&!won?performance.now()-tick:0))},250);
 $("open").onclick=()=>{label();show("menu")};
@@ -207,8 +210,9 @@ $("size").innerHTML=[5,6,7,8,9,10,11].map(i=>`<option value="${i}"${i===8?" sele
 (async()=>{try{
  const all=new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(DATA),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
  src=new TextDecoder().decode(all.subarray(CUT));X=(await WebAssembly.instantiate(all.subarray(0,CUT),{})).instance.exports;if(X.__wasm_call_ctors)X.__wasm_call_ctors();P=X.blood_alloc(X.p_size(),16)>>>0;if(!P)throw Error("falta memoria");new Uint8Array(X.memory.buffer,P,X.p_size()).fill(0);
- const g=S.game;if(g&&g.n>=5&&g.n<=11&&g.d>=1&&g.d<=4&&!g.over&&(g.mode!=="day"||g.key===today()))start(g);else level();
- if(!S.seen){S.seen=true;store();show("help")}
+ resumeGame();
+ addEventListener("storage",e=>{if(acted||e.key!=="puas"||!e.newValue)return;try{S=Object.assign(S,JSON.parse(e.newValue))}catch{return}$("auto").checked=S.auto;if(S.seen&&$("help").open)$("help").close();resumeGame()});
+ if(!S.seen)show("help")
 }catch(e){$("what").textContent="Este navegador no puede abrir el juego ("+e.message+"). Prueba con Chrome, Firefox o Safari al día."}})();
 </script>
 </body>
